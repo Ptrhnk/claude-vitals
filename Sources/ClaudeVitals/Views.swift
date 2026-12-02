@@ -755,6 +755,9 @@ struct FooterView: View {
             Spacer()
             FooterIcon("power", help: "Quit Claude Vitals") { NSApp.terminate(nil) }
         }
+        // Icons 1pt above center: the rounded window corners make an evenly padded row read as
+        // bottom-heavy. Render-only, so the "updated" label below stays on the true center.
+        .offset(y: -1)
         // Centered on the whole footer, not in the gap between the icon groups (3 left, 1 right).
         .overlay {
             if let usage = store.freshUsage {

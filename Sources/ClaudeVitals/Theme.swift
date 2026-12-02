@@ -10,8 +10,8 @@ extension Color {
     }
 }
 
-/// App color theme, chosen in the footer. Classic is the original look; Aurora follows the app
-/// icon: slate-navy surfaces and a teal → sky → indigo → violet accent range.
+/// App color theme, chosen in the footer; Aurora is the default. Classic is the original look;
+/// Aurora follows the app icon: slate-navy surfaces and a teal → sky → indigo → violet accent range.
 enum AppTheme: String, CaseIterable, Identifiable {
     case classic, aurora
     var id: Self { self }
@@ -19,7 +19,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     // The key predates Aurora covering the whole popover; kept so the saved choice survives.
     static var saved: AppTheme {
-        get { UserDefaults.standard.string(forKey: "gaugeTheme").flatMap(AppTheme.init) ?? .classic }
+        get { UserDefaults.standard.string(forKey: "gaugeTheme").flatMap(AppTheme.init) ?? .aurora }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "gaugeTheme") }
     }
 
