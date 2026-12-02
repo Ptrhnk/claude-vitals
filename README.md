@@ -43,8 +43,11 @@ Requires only the Swift toolchain (Xcode Command Line Tools). Built/verified on 
   - repo name, git branch, model.
   - **Effort row** — ↑input ↓output tokens, cache, $cost, turns, tool-calls.
   - **Sub-agent chips** — a dot per running sub-agent + total.
-- **Last 7 days row** - under the usage bars: a bar per day, plus tokens and cost for the last 7 calendar days (all sessions on this Mac, sub-agents included). Hover for the breakdown.
-- **Footer** — icon buttons: Refresh, theme switch (Classic/Aurora), sound on/off, Quit.
+- **Last 7 days** - tokens and cost for the last 7 calendar days (all sessions on this Mac, sub-agents included), drawn one of three ways, switched from the footer. Hover a day for the breakdown.
+  - **Row** - one line under the usage bars, a small bar per day.
+  - **Split weekly bar** - no extra row: the Weekly fill is split into the days since the window opened, each day's share by its cost. The total is the real weekly %, the split is an estimate (calendar days, and usage from other machines or claude.ai is not in local transcripts).
+  - **Columns** - full-width day columns with each day's cost underneath.
+- **Footer** — icon buttons: Refresh, theme switch (Classic/Aurora), sound on/off, 7-day view (only while 7-day stats are on), Quit.
 - **Right-click the menu-bar icon** - Launch at Login (bundled only), Show 7-Day Stats (off stops the scan and the writes), Quit.
 
 **Alerts** - when a session transitions running → waiting, needs permission, or failed (failed

@@ -99,3 +99,41 @@ actor StatsCollector {
                      cancelled: { Task.isCancelled })
     }
 }
+
+/// How the popover draws the 7-day stats; the footer button cycles through these.
+enum StatsStyle: String, CaseIterable {
+    case row, bar, columns
+    var title: String {
+        switch self {
+        case .row: "row"
+        case .bar: "split weekly bar"
+        case .columns: "columns"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .row: "chart.bar.xaxis"
+        case .bar: "rectangle.split.3x1.fill"
+        case .columns: "chart.bar.fill"
+        }
+    }
+}
+
+/// One day's share of the weekly limit, for the split Weekly bar.
+struct WeekSlice: Equatable {
+    let day: StatDay
+    let pct: Double
+}
+
+/// Splits `pct` (weekly limit used) across the days the current window covers, by each day's cost.
+/// The window opens 7 days before `reset`, but stats count whole calendar days, so the first day also
+/// holds usage from before the window opened, and usage from other machines or claude.ai is not in
+/// local transcripts. The total is exact; the split is an estimate. Nil when there is nothing to split.
+func weekSlices(_ stats: WeekStats, pct: Double, reset: Date) -> [WeekSlice]? {
+    let start = reset.addingTimeInterval(-7 * 86400)
+    let ds = stats.days
+    let covered = ds.indices.filter { i in (i + 1 < ds.count ? ds[i + 1].date : .distantFuture) > start }.map { ds[$0] }
+    let cost = covered.reduce(0) { $0 + $1.totals.cost }
+    guard pct > 0, cost > 0 else { return nil }
+    return covered.map { WeekSlice(day: $0, pct: pct * $0.totals.cost / cost) }
+}

@@ -385,6 +385,22 @@ struct Entry {
         check("statsOneParserAcrossMidnight", loadStats(ostats)["2026-11-28"]?.outTok == 3_000_000)
         try? fm.removeItem(at: oroot)
 
+        // Split Weekly bar: the weekly % spread over the days the window covers, by cost.
+        let d0 = parseStamp("2026-11-23T23:00:00.000Z")!                    // local midnight starting the 24th
+        func costs(_ c: [Double]) -> WeekStats {
+            WeekStats(days: c.enumerated().map { i, v in
+                var t = DayTotals(); t.cost = v
+                return StatDay(key: "d\(i)", date: d0.addingTimeInterval(Double(i) * 86400), totals: t)
+            }, complete: true)
+        }
+        // Window opened 10:00 on day 3, so days 0-2 are out; day 3 counts whole.
+        let sreset = d0.addingTimeInterval(3 * 86400 + 10 * 3600 + 7 * 86400)
+        let slices = weekSlices(costs([5, 5, 5, 2, 0, 1, 1]), pct: 40, reset: sreset)
+        check("weekSlicesCoverWindowDays", slices?.map(\.day.key) == ["d3", "d4", "d5", "d6"])
+        check("weekSlicesSplitByCost", slices?.map(\.pct) == [20, 0, 10, 10])
+        check("weekSlicesNilWithoutCost", weekSlices(costs([5, 5, 5, 0, 0, 0, 0]), pct: 40, reset: sreset) == nil
+              && weekSlices(costs([1, 1, 1, 1, 1, 1, 1]), pct: 0, reset: sreset) == nil)
+
         // Menu-bar ring window: the chosen window below the limit, the blocking one at it.
         let r1h = now.addingTimeInterval(3600), r3d = now.addingTimeInterval(3 * 86400)
         func u(_ f: Double?, _ fr: Date?, _ w: Double?, _ wr: Date?) -> RateUsage {
