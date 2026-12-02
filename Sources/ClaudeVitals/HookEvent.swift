@@ -83,14 +83,17 @@ func applyHookEvent(_ prev: HookStatus?, _ e: HookEvent, at now: Date) -> HookSt
     s.at = now
     switch e.event {
     // A compact SessionStart lands mid-turn; treating it as a fresh session would flash a false "finished".
-    case "SessionStart" where e.source != "compact": s.alive = true;  s.dot = .waiting; s.state = "waiting prompt"; s.toolName = nil
+    case "SessionStart" where e.source != "compact": s.alive = true;  s.dot = .waiting; s.state = "idle"; s.toolName = nil
                               s.subagents = [:]   // a fresh process (e.g. --resume after a crash) owns none of the old ones
     case "SessionEnd":        s.alive = false; s.dot = .ended;            s.state = "ended";          s.toolName = nil; s.subagents = [:]
     case "UserPromptSubmit":  s.dot = .runningModel; s.state = "running model"; s.toolName = nil
+    // These tools wait for the user's answer, so the tool call is a question, not running work.
+    case "PreToolUse" where USER_PROMPT_TOOLS.contains(e.tool_name ?? ""):
+                              s.dot = .asking;       s.state = "needs input"; s.toolName = e.tool_name
     case "PreToolUse":        s.dot = .runningTool;  s.state = "running \(e.tool_name ?? "tool")"; s.toolName = e.tool_name
     // An interrupt (Esc) ends the turn and no Stop follows, so go to waiting rather than stick on "running model".
     case "PostToolUseFailure" where e.is_interrupt == true:
-                              s.dot = .waiting;      s.state = "waiting prompt"; s.toolName = nil
+                              s.dot = .waiting;      s.state = "idle"; s.toolName = nil
     case "PostToolUse", "PostToolUseFailure", "PermissionDenied":
                               s.dot = .runningModel; s.state = "running model"; s.toolName = nil
     case "PermissionRequest": s.dot = .waitingPermission; s.state = "needs permission"; s.toolName = e.tool_name
@@ -101,7 +104,7 @@ func applyHookEvent(_ prev: HookStatus?, _ e: HookEvent, at now: Date) -> HookSt
     case "SubagentStop" where e.agent_id != nil:
         guard prev != nil else { return nil }
         s.subagents[e.agent_id!] = nil
-    case "Stop":              s.dot = .waiting;      s.state = "waiting prompt"; s.toolName = nil
+    case "Stop":              s.dot = .waiting;      s.state = "idle"; s.toolName = nil
     // Subagent events carry the parent's session_id, so a subagent API error must not fail the parent.
     case "StopFailure" where e.agent_id == nil:
         s.dot = .failed; s.state = "failed: \((e.error ?? "unknown").replacingOccurrences(of: "_", with: " "))"; s.toolName = nil
@@ -110,14 +113,14 @@ func applyHookEvent(_ prev: HookStatus?, _ e: HookEvent, at now: Date) -> HookSt
         s.dot = .compacting; s.state = "compacting"; s.toolName = nil
     // Only meaningful right after PreCompact; a late PostCompact must not overwrite the next hook's state.
     case "PostCompact" where prev?.dot == .compacting:
-        if e.trigger == "manual" { s.dot = .waiting; s.state = "waiting prompt" } else { s.dot = .runningModel; s.state = "running model" }
+        if e.trigger == "manual" { s.dot = .waiting; s.state = "idle" } else { s.dot = .runningModel; s.state = "running model" }
         s.toolName = nil
     // Typed notifications are backstops for missed PermissionRequest/Stop; gated on running so a late one
     // cannot overwrite a newer state (including failed).
     case "Notification" where e.notification_type == "permission_prompt" && prev?.dot.isRunning == true:
         s.dot = .waitingPermission; s.state = "needs permission"
     case "Notification" where e.notification_type == "idle_prompt" && prev?.dot.isRunning == true:
-        s.dot = .waiting; s.state = "waiting prompt"; s.toolName = nil
+        s.dot = .waiting; s.state = "idle"; s.toolName = nil
     // Everything else carries no state, so it just refreshes `at` (set above) - and with no prior status
     // there is nothing to refresh: minting an "idle" here would stick, because confirmed liveness keeps
     // hook state authoritative until a real event replaces it.

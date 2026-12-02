@@ -141,7 +141,7 @@ func headMetaCached(_ path: String, cache: CollectorCache) -> (cwd: String, bran
 ///
 /// Age (file mtime) is the PRIMARY signal — it's reliable regardless of process detection. `isLive`
 /// (a detected `claude` process is driving this exact session) is used only as a POSITIVE upgrade:
-/// it promotes a quiet finished turn from "ended" to "waiting prompt". It never forces "ended", so a
+/// it promotes a quiet finished turn from "ended" to "idle". It never forces "ended", so a
 /// session that's actively being written is never mislabeled when liveness detection misses its process
 /// (observed on the `pgrep` fallback, which misses some live VS Code `claude` processes). The old code returned "waiting
 /// prompt" for ANY `end_turn` at any age, so a session that finished 15 min ago looked like a live
@@ -155,10 +155,10 @@ func deriveState(lastType: String?, lastStop: String?, asksUser: Bool, age: Time
     // An interactive prompt (AskUserQuestion / plan approval) is a tool_use that stays pending until
     // the user answers — on disk it's indistinguishable from a running tool, but it's actually waiting
     // for the user. True at any age (the question may have been posed this second or minutes ago).
-    if t == "assistant", stop == "tool_use", asksUser { return (.waiting, "waiting prompt") }
+    if t == "assistant", stop == "tool_use", asksUser { return (.asking, "needs input") }
     // Claude Code writes registry status idle right after the turn's Stop hooks finish, so the turn
     // is over now. Without it, the LIVE_FILE_S quiet window below has to stand in for that signal.
-    if registryIdle, t == "assistant", stop == "end_turn" { return (.waiting, "waiting prompt") }
+    if registryIdle, t == "assistant", stop == "end_turn" { return (.waiting, "idle") }
     if age < LIVE_FILE_S {                                  // written this second -> actively running
         if t == "assistant", stop == "tool_use" { return (.runningTool, "running tool") }
         if t == "user" { return (.runningModel, "running model") }
@@ -166,7 +166,7 @@ func deriveState(lastType: String?, lastStop: String?, asksUser: Bool, age: Time
     }
     if age < 60 {                                           // brief gap mid-turn / just finished
         if t == "assistant", stop == "tool_use" { return (.runningTool, "running tool") }
-        if t == "assistant", stop == "end_turn" { return (.waiting, "waiting prompt") }
+        if t == "assistant", stop == "end_turn" { return (.waiting, "idle") }
         return (.runningModel, "running model")
     }
     // Quiet for >60s. With a live process attached the agent is genuinely running/waiting/idle; with
@@ -176,7 +176,7 @@ func deriveState(lastType: String?, lastStop: String?, asksUser: Bool, age: Time
     // easily exceed 60s while the main transcript stays untouched) — not idle. The tool_result hasn't
     // landed yet; once it does the last line becomes a `user` line and this no longer matches.
     if t == "assistant", stop == "tool_use" { return (.runningTool, "running tool") }
-    if t == "assistant", stop == "end_turn" { return (.waiting, "waiting prompt") }
+    if t == "assistant", stop == "end_turn" { return (.waiting, "idle") }
     return (.idle, "idle")
 }
 
@@ -324,7 +324,7 @@ func candidateFiles(active: Set<String>, extra: Set<String> = []) -> Set<String>
 /// The expensive file-derived fields for one session, keyed by (mtime, size). Holds NO time-dependent
 /// value (age/state/liveness are recomputed cheaply each tick) — only what the file bytes determine.
 /// Tools that pause for the user: their `tool_use` stays pending (no tool_result) until the user
-/// answers, so on disk they look identical to a running tool but are actually "waiting prompt".
+/// answers, so on disk they look identical to a running tool but are actually "needs input".
 let USER_PROMPT_TOOLS: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
 
 /// The time of the newest timestamped line that is real activity, used instead of the file's mtime.

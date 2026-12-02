@@ -102,14 +102,19 @@ struct Line: Decodable {
 
 // MARK: - Derived domain types (all Sendable to cross the actor boundary cleanly)
 
+/// `waiting` is a finished turn and `idle` an open session whose last line is not a finished reply;
+/// both mean nothing is happening and both read "idle". `waiting` stays separate because only a
+/// running -> waiting edge chimes "finished". `asking` is Claude blocked on the user's answer
+/// (AskUserQuestion, plan approval), drawn in the attention colour with `waitingPermission`.
 enum Dot: String, Sendable, Equatable {
-    case runningModel, runningTool, compacting, waiting, waitingPermission, failed, idle, ended
+    case runningModel, runningTool, compacting, waiting, asking, waitingPermission, failed, idle, ended
 
     var glyph: String {
         switch self {
         case .runningModel:      return "🟢"
         case .runningTool:       return "🔧"
-        case .waiting:           return "🟡"
+        case .waiting:           return "⚪️"
+        case .asking:            return "💬"
         case .waitingPermission: return "🔐"
         case .compacting:        return "🗜️"
         case .failed:            return "🔴"

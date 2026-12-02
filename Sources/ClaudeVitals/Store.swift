@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-enum AlertKind: Sendable { case finished, needsPermission, failed }
+enum AlertKind: Sendable { case finished, needsPermission, needsInput, failed }
 struct Alert: Sendable, Equatable { let repo: String; let kind: AlertKind }
 
-/// Edge detector: fire alerts only on running -> waiting/permission/failed transitions (not every poll).
+/// Edge detector: fire alerts only on running -> waiting/asking/permission/failed transitions (not every poll).
 struct TransitionTracker {
     private var prev: [String: Dot] = [:]
 
@@ -15,6 +15,7 @@ struct TransitionTracker {
             seen.insert(b.sessionId)
             if let was = prev[b.sessionId], was.isRunning {
                 if b.dot == .waitingPermission { alerts.append(Alert(repo: b.repo, kind: .needsPermission)) }
+                else if b.dot == .asking { alerts.append(Alert(repo: b.repo, kind: .needsInput)) }
                 else if b.dot == .failed { alerts.append(Alert(repo: b.repo, kind: .failed)) }
                 else if b.dot == .waiting { alerts.append(Alert(repo: b.repo, kind: .finished)) }
             }

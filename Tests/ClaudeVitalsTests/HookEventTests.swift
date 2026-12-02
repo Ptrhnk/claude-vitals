@@ -39,11 +39,11 @@ final class HookEventTests: XCTestCase {
         XCTAssertEqual(s.state, "needs permission")
     }
 
-    func testStopGoesWaitingPrompt() {
+    func testStopGoesIdle() {
         let e = HookEvent(event: "Stop", session_id: "s", cwd: nil, transcript_path: nil, tool_name: nil)
         let s = applyHookEvent(nil, e, at: t0)!     // stateful event -> always non-nil
         XCTAssertEqual(s.dot, .waiting)
-        XCTAssertEqual(s.state, "waiting prompt")
+        XCTAssertEqual(s.state, "idle")
     }
 
     func testSessionEndGoesEndedNotAlive() {
@@ -67,6 +67,14 @@ final class HookEventTests: XCTestCase {
         XCTAssertEqual(s.dot, .runningTool)   // unchanged - no false "finished" transition
         XCTAssertEqual(s.state, "running Bash")
         XCTAssertEqual(s.at, later)           // timestamp still advances (liveness backstop)
+    }
+
+    func testAskUserQuestionNeedsInput() {
+        let s = applyHookEvent(nil, HookEvent(event: "PreToolUse", session_id: "s", tool_name: "AskUserQuestion"), at: t0)!
+        XCTAssertEqual(s.dot, .asking)
+        XCTAssertEqual(s.state, "needs input")
+        let answered = applyHookEvent(s, HookEvent(event: "PostToolUse", session_id: "s", tool_name: "AskUserQuestion"), at: t0)!
+        XCTAssertEqual(answered.dot, .runningModel)
     }
 
     func testSubagentEventsDoNotChangeStateButBumpTimestamp() {

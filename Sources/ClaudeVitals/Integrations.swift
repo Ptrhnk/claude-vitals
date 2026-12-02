@@ -33,6 +33,9 @@ final class Notifier: Sendable {
         case .needsPermission:
             content.title = alert.repo
             content.body = "Agent needs permission to continue"
+        case .needsInput:
+            content.title = alert.repo
+            content.body = "Agent is waiting for your answer"
         case .failed:
             content.title = alert.repo
             content.body = "Agent stopped on an API error"

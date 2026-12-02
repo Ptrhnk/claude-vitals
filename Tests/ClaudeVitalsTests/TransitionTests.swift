@@ -22,6 +22,12 @@ final class TransitionTests: XCTestCase {
         XCTAssertEqual(alerts, [Alert(repo: "repo-a", kind: .needsPermission)])
     }
 
+    func testRunningToAskingEmitsNeedsInput() {
+        var t = TransitionTracker()
+        _ = t.update([block("a", .runningModel)])
+        XCTAssertEqual(t.update([block("a", .asking)]), [Alert(repo: "repo-a", kind: .needsInput)])
+    }
+
     func testNoAlertWhenStayingRunning() {
         var t = TransitionTracker()
         _ = t.update([block("a", .runningModel)])

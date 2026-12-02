@@ -47,7 +47,7 @@ final class HookMergeTests: XCTestCase {
     /// A local heuristic distinct from the hook's `.runningTool` so the assertion can't pass because
     /// the two states happen to coincide.
     func testHookSupersededWhenTranscriptAdvancesPastWindow() {
-        let localHeuristic: (dot: Dot, state: String) = (.waiting, "waiting prompt")
+        let localHeuristic: (dot: Dot, state: String) = (.waiting, "idle")
         let hookAt = now.addingTimeInterval(-120)
         let hook = HookStatus(dot: .runningTool, state: "running Bash", toolName: "Bash", alive: true, at: hookAt)
         let r = resolveState(heuristic: localHeuristic, isLive: true, liveConfirmed: true,

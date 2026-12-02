@@ -39,7 +39,7 @@ Requires only the Swift toolchain (Xcode Command Line Tools). Built/verified on 
 - **Header** — running count, sub-agents running, and total tokens / cost *this session*.
 - **Cards** (1–3 column grid, one per active session):
   - **Context ring** — circular gauge, green→amber→orange→red as the window fills, % + token count.
-  - **State badge** - 🟢 running model · 🔧 running tool · 🟡 waiting prompt · ⚪️ idle · 🗜️ compacting · 🔴 failed (API error) (pulses while running; compacting and failed need the plugin).
+  - **State badge** - 🟢 running model · 🔧 running tool · 💬 needs input (a question or plan approval) · 🔐 needs permission · ⚪️ idle (turn finished, nothing running) · 🗜️ compacting · 🔴 failed (API error) (pulses while running; compacting and failed need the plugin).
   - repo name, git branch, model.
   - **Effort row** — ↑input ↓output tokens, cache, $cost, turns, tool-calls.
   - **Sub-agent chips** — a dot per running sub-agent + total.
@@ -47,7 +47,7 @@ Requires only the Swift toolchain (Xcode Command Line Tools). Built/verified on 
 - **Footer** — icon buttons: Refresh, theme switch (Classic/Aurora), sound on/off, Quit.
 - **Right-click the menu-bar icon** - Launch at Login (bundled only), Show 7-Day Stats (off stops the scan and the writes), Quit.
 
-**Alerts** - when a session transitions running → waiting, needs permission, or failed (failed
+**Alerts** - when a session transitions running → finished, needs input, needs permission, or failed (failed
 needs the plugin), a one-shot chime (always) + notification (bundled). Edge-triggered, so no repeated dinging.
 
 ---
@@ -82,7 +82,7 @@ Data sources, all verified:
   `claude agents --json`): one entry per running session with its `sessionId` and `cwd`. An entry is
   live when its pid is running and that process started no later than the session, which rules out a
   stale file whose pid was reused. The entry's `status` turns `idle` (or `shell` while a background
-  Bash runs) as soon as a turn finishes, so the card shows "waiting prompt" within about a second
+  Bash runs) as soon as a turn finishes, so the card shows "idle" within about a second
   without the plugin; while background agents are still running it stays `busy` and the card flips
   after 5s of quiet, as before. When the registry directory does not exist (older Claude Code) the
   app falls back to `pgrep` + `lsof` and treats the newest transcript per repo as the live one; an

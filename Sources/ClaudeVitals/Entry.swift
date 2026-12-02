@@ -90,7 +90,7 @@ struct Entry {
         // Supersession only applies to a supersedable state; a local heuristic distinct from the hook's
         // dot keeps the assertion from passing for the wrong reason.
         let toolHook = hook(.runningTool, "running Bash", at: -120)
-        let r5 = resolveState(heuristic: (.waiting, "waiting prompt"), isLive: true, liveConfirmed: true, hook: toolHook, transcriptMtime: now.addingTimeInterval(-1), now: now)
+        let r5 = resolveState(heuristic: (.waiting, "idle"), isLive: true, liveConfirmed: true, hook: toolHook, transcriptMtime: now.addingTimeInterval(-1), now: now)
         check("hookSupersededWhenTranscriptAdvancesPastWindow", r5.dot == .waiting && !r5.usedHook)
 
         // A pending permission prompt is exempt from supersession: a sibling tool_result landing
@@ -169,6 +169,23 @@ struct Entry {
         var t3 = TransitionTracker()
         _ = t3.update([card(.compacting)])
         check("manualCompactFinishingChimes", t3.update([card(.waiting)]) == [Alert(repo: "repo-a", kind: .finished)])
+
+        // A finished turn reads "idle"; only a question or plan approval is drawn as needing the user.
+        check("finishedTurnReadsIdle",
+              dot(.runningModel, HookEvent(event: "Stop", session_id: "s")) == .waiting
+              && applyHookEvent(st(.runningModel), HookEvent(event: "Stop", session_id: "s"), at: now)?.state == "idle"
+              && deriveState(lastType: "assistant", lastStop: "end_turn", asksUser: false, age: 120, isLive: true) == (.waiting, "idle"))
+        let ask = applyHookEvent(st(.runningModel), HookEvent(event: "PreToolUse", session_id: "s", tool_name: "AskUserQuestion"), at: now)
+        check("askUserQuestionNeedsInput", ask?.dot == .asking && ask?.state == "needs input"
+              && dot(.runningModel, HookEvent(event: "PreToolUse", session_id: "s", tool_name: "ExitPlanMode")) == .asking
+              && dot(.runningModel, HookEvent(event: "PreToolUse", session_id: "s", tool_name: "Bash")) == .runningTool
+              && deriveState(lastType: "assistant", lastStop: "tool_use", asksUser: true, age: 120, isLive: true) == (.asking, "needs input"))
+        check("answeringResumesRunning", dot(.asking, HookEvent(event: "PostToolUse", session_id: "s", tool_name: "AskUserQuestion")) == .runningModel)
+        check("asksDrawnApartFromIdle", Theme.state(.waiting) == Theme.open && Theme.state(.asking) == Theme.waiting && !Dot.asking.isRunning)
+        check("openSessionDrawnApartFromEnded", Theme.state(.idle) == Theme.open && Theme.state(.ended) == Theme.idle && Theme.open != Theme.idle)
+        var t4 = TransitionTracker()
+        _ = t4.update([card(.runningModel)])
+        check("runningToAskingAlertsNeedsInput", t4.update([card(.asking)]) == [Alert(repo: "repo-a", kind: .needsInput)])
 
         // Ring and cost ignore synthetic API-error lines; the ring follows compaction.
         let real = #"{"type":"assistant","message":{"model":"claude-opus-4-8","usage":{"input_tokens":10,"cache_read_input_tokens":300000,"cache_creation_input_tokens":0}}}"#
@@ -282,7 +299,7 @@ struct Entry {
         // Claude Code flips its registry status to idle right after a turn's Stop hooks finish, so an
         // end_turn under idle is finished now, not after LIVE_FILE_S of quiet. Nothing else shortcuts.
         check("registryIdleEndTurnWaitsAtOnce",
-              deriveState(lastType: "assistant", lastStop: "end_turn", asksUser: false, age: 0.5, isLive: true, registryIdle: true) == (.waiting, "waiting prompt")
+              deriveState(lastType: "assistant", lastStop: "end_turn", asksUser: false, age: 0.5, isLive: true, registryIdle: true) == (.waiting, "idle")
               && deriveState(lastType: "assistant", lastStop: "end_turn", asksUser: false, age: 0.5, isLive: true) == (.runningModel, "running"))
         check("registryIdleDoesNotShortcutToolUse",
               deriveState(lastType: "assistant", lastStop: "tool_use", asksUser: false, age: 0.5, isLive: true, registryIdle: true) == (.runningTool, "running tool"))

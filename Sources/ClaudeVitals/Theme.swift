@@ -30,6 +30,9 @@ struct Palette {
     let bgWindow, scrim, card, cardHover, inset, hairline: Color
     let textPrimary, textSecondary, textTertiary, accent: Color
     let runningModel, runningTool, waiting, idle, danger: Color
+    /// An open session with nothing running ("idle" badge). Its own hue so it is not read as the grey
+    /// of an ended one, and calm so it is not read as needing you.
+    let open: Color
     /// Context-ring colors at <60%, <80%, <90%, and above.
     let ring: [Color]
     /// Usage-gauge colors at <25%, <50%, <70%, <88%, and above.
@@ -42,6 +45,7 @@ struct Palette {
         textTertiary: Color(hex: 0x6E7682), accent: Color(hex: 0x7C9CF5),
         runningModel: Color(hex: 0x34D399), runningTool: Color(hex: 0x38BDF8),
         waiting: Color(hex: 0xFBBF24), idle: Color(hex: 0x6B7280), danger: Color(hex: 0xF87171),
+        open: Color(hex: 0xA78BFA),
         ring: [0x34D399, 0xFBBF24, 0xFB923C, 0xF87171].map { Color(hex: $0) },
         usage: [0x34D399, 0x84CC16, 0xFACC15, 0xF97316, 0xEF4444].map { Color(hex: $0) })
 
@@ -53,6 +57,7 @@ struct Palette {
         runningModel: Color(hex: 0x2DD4BF), runningTool: Color(hex: 0x38BDF8),
         // Pink is not in the icon; it marks the states that need you, so it must stand apart.
         waiting: Color(hex: 0xF472B6), idle: Color(hex: 0x64748B), danger: Color(hex: 0xF472B6),
+        open: Color(hex: 0xC4B5FD),
         ring: [0x2DD4BF, 0x818CF8, 0xC084FC, 0xF472B6].map { Color(hex: $0) },
         usage: [0x2DD4BF, 0x38BDF8, 0x818CF8, 0xC084FC, 0xF472B6].map { Color(hex: $0) })
 }
@@ -80,6 +85,7 @@ enum Theme {
     static var runningTool: Color { p.runningTool }
     static var waiting: Color { p.waiting }
     static var idle: Color { p.idle }
+    static var open: Color { p.open }
     static var danger: Color { p.danger }
 
     static func ring(_ pct: Double) -> Color {
@@ -102,11 +108,12 @@ enum Theme {
         switch d {
         case .runningModel:      return runningModel
         case .runningTool:       return runningTool
-        case .waiting:           return waiting
+        case .waiting:           return open
+        case .asking:            return waiting
         case .waitingPermission: return waiting
         case .compacting:        return accent
         case .failed:            return danger
-        case .idle:              return idle
+        case .idle:              return open
         case .ended:             return idle
         }
     }
