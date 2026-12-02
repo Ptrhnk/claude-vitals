@@ -281,7 +281,7 @@ func liveness(cache: CollectorCache, dir: URL = SESSIONS_DIR,
         let repos = scan(cache)
         return Liveness(files: liveSessionFiles(live: repos), repos: repos, confirmed: false, idle: [])
     }
-    let entries = readRegistry(dir: dir).filter { isLiveEntry($0) }
+    let entries = dropIdeLeftovers(readRegistry(dir: dir).filter { isLiveEntry($0) })
     var files = Set<String>()
     var repos: [String: Int] = [:]
     var idle = Set<String>()

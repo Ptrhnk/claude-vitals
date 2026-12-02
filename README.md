@@ -86,7 +86,10 @@ Data sources, all verified:
   without the plugin; while background agents are still running it stays `busy` and the card flips
   after 5s of quiet, as before. When the registry directory does not exist (older Claude Code) the
   app falls back to `pgrep` + `lsof` and treats the newest transcript per repo as the live one; an
-  existing but empty directory means nothing is running.
+  existing but empty directory means nothing is running. The VS Code / Cursor extension keeps every
+  earlier conversation's process running after you start a new one, so for entries with `entrypoint`
+  `claude-vscode` only the most recently updated one per editor window counts as live; the older ones
+  are dropped while they report `idle`.
 - **Transcripts** - `~/.claude/projects/<encoded-path>/<uuid>.jsonl`; file mtime = activity (a transcript ending in bookkeeping lines, untimestamped or `queue-operation`, is dated from its last real timestamped line).
 - **State** — scans the tail backward for the last `user`/`assistant` line (transcripts end with
   non-conversational lines) + file age.

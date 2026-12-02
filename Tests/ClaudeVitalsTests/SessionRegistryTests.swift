@@ -90,4 +90,30 @@ final class SessionRegistryTests: XCTestCase {
     func testTranscriptPathIsNilBeforeTheTranscriptExists() {
         XCTAssertNil(transcriptPath(for: entry(startedAt: nil), projects: tmp))
     }
+
+    // MARK: dropIdeLeftovers
+
+    private func ide(_ pid: Int32, _ at: Double, _ status: String = "idle", _ ep: String = "claude-vscode") -> RegistryEntry {
+        RegistryEntry(pid: pid, sessionId: "s\(pid)", cwd: "/r", startedAt: 0, status: status, entrypoint: ep, updatedAt: at)
+    }
+
+    func testOnlyNewestIdleEditorSessionPerWindowStays() {
+        let hosts: [Int32: Int32] = [10: 1, 11: 1, 20: 2]
+        let kept = dropIdeLeftovers([ide(10, 100), ide(11, 300), ide(20, 10)], parent: { hosts[$0] })
+        XCTAssertEqual(kept.map(\.pid).sorted(), [11, 20])
+    }
+
+    func testBusyEditorSessionAndTerminalSessionsAreKept() {
+        let hosts: [Int32: Int32] = [10: 1, 11: 1, 12: 1, 30: 1]
+        let kept = dropIdeLeftovers([ide(10, 100, "busy"), ide(11, 50, "shell"), ide(12, 300), ide(30, 1, "idle", "cli")],
+                                    parent: { hosts[$0] })
+        XCTAssertEqual(kept.map(\.pid).sorted(), [10, 11, 12, 30])
+    }
+
+    func testDecodesEntrypointAndUpdatedAt() {
+        write("5.json", #"{"pid":5,"sessionId":"s5","cwd":"/r","entrypoint":"claude-vscode","updatedAt":5000}"#)
+        let e = readRegistry(dir: tmp).first
+        XCTAssertEqual(e?.entrypoint, "claude-vscode")
+        XCTAssertEqual(e?.updatedAt, 5000)
+    }
 }

@@ -23,10 +23,14 @@ struct RegistryEntry: Decodable, Sendable, Equatable {
     /// "busy" (loading or background agents active), "idle" (written right after a turn's Stop hooks
     /// finish), "waiting" (a dialog is up) or "shell" (idle while a background Bash task runs).
     var status: String? = nil
+    /// What started the session: "cli" for a terminal, "claude-vscode" for the VS Code / Cursor extension.
+    var entrypoint: String? = nil
+    /// ms since epoch of the entry's last update; it moves with activity, not on a heartbeat.
+    var updatedAt: Double? = nil
 }
 
 extension RegistryEntry {
-    private enum CodingKeys: String, CodingKey { case pid, sessionId, cwd, startedAt, status }
+    private enum CodingKeys: String, CodingKey { case pid, sessionId, cwd, startedAt, status, entrypoint, updatedAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -35,6 +39,8 @@ extension RegistryEntry {
         cwd = try c.decode(String.self, forKey: .cwd)
         startedAt = try c.decodeIfPresent(Double.self, forKey: .startedAt)
         status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? nil
+        entrypoint = (try? c.decodeIfPresent(String.self, forKey: .entrypoint)) ?? nil
+        updatedAt = (try? c.decodeIfPresent(Double.self, forKey: .updatedAt)) ?? nil
     }
 }
 
@@ -57,6 +63,36 @@ func processStartTime(_ pid: Int32) -> Date? {
     let size = Int32(MemoryLayout<proc_bsdinfo>.size)
     guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
     return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1e6)
+}
+
+/// Parent pid of a running process; nil when it does not exist.
+func processParent(_ pid: Int32) -> Int32? {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+    return Int32(bitPattern: info.pbi_ppid)
+}
+
+/// The VS Code / Cursor extension starts a new `claude` process for each new conversation and leaves
+/// the previous ones running, idle, until the window closes (observed: six in one Cursor window, idle
+/// for up to two days). Only the most recently updated session per extension host (the parent process,
+/// one per editor window) is the conversation in use; older ones that report idle are dropped. A busy,
+/// waiting or shell one is kept, since it is still doing something or needs the user. Two conversations
+/// used side by side in one window lose the older one when it goes idle: an accepted trade-off.
+func dropIdeLeftovers(_ entries: [RegistryEntry], parent: (Int32) -> Int32? = processParent) -> [RegistryEntry] {
+    func stamp(_ e: RegistryEntry) -> Double { e.updatedAt ?? e.startedAt ?? 0 }
+    var newest: [Int32: RegistryEntry] = [:]
+    var hostOf: [Int32: Int32] = [:]
+    for e in entries where e.entrypoint == "claude-vscode" {
+        guard let host = parent(e.pid) else { continue }
+        hostOf[e.pid] = host
+        if let cur = newest[host], stamp(cur) >= stamp(e) { continue }
+        newest[host] = e
+    }
+    return entries.filter { e in
+        guard let host = hostOf[e.pid], e.status == "idle" || e.status == nil else { return true }
+        return newest[host]?.pid == e.pid
+    }
 }
 
 /// A registry file can outlive a killed process, and its pid can then be reused. The entry is live only

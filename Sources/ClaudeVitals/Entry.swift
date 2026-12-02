@@ -311,6 +311,21 @@ struct Entry {
         try? Data(#"{"pid":2,"sessionId":"b","cwd":"/r","status":5}"#.utf8).write(to: regDir.appendingPathComponent("2.json"))
         let regs = readRegistry(dir: regDir).sorted { $0.pid < $1.pid }
         check("registryStatusDecodesTolerantly", regs.map(\.status) == ["idle", nil] && regs.map(\.sessionId) == ["a", "b"])
+        try? Data(#"{"pid":3,"sessionId":"c","cwd":"/r","entrypoint":"claude-vscode","updatedAt":5000}"#.utf8).write(to: regDir.appendingPathComponent("3.json"))
+        let ideEntry = readRegistry(dir: regDir).first { $0.pid == 3 }
+        check("registryDecodesEntrypointAndUpdatedAt", ideEntry?.entrypoint == "claude-vscode" && ideEntry?.updatedAt == 5000)
+
+        // The editor extension leaves finished conversations running: per editor window (parent pid)
+        // only the newest idle one stays; busy ones, other windows and terminal sessions are untouched.
+        func ide(_ pid: Int32, _ at: Double, _ status: String = "idle", _ ep: String = "claude-vscode") -> RegistryEntry {
+            RegistryEntry(pid: pid, sessionId: "s\(pid)", cwd: "/r", startedAt: 0, status: status, entrypoint: ep, updatedAt: at)
+        }
+        let hosts: [Int32: Int32] = [10: 1, 11: 1, 12: 1, 13: 1, 20: 2, 30: 1]
+        let kept = dropIdeLeftovers([ide(10, 100), ide(11, 300), ide(12, 200, "busy"), ide(13, 50, "shell"),
+                                     ide(20, 10), ide(30, 1, "idle", "cli")], parent: { hosts[$0] }).map(\.pid).sorted()
+        check("ideLeftoversDropped", kept == [11, 12, 13, 20, 30])
+        check("ideNewestWinsEvenIfBusyIsNewer",
+              dropIdeLeftovers([ide(10, 100), ide(11, 300, "busy")], parent: { hosts[$0] }).map(\.pid).sorted() == [11])
         try? FileManager.default.removeItem(at: regDir)
 
         // An existing registry directory is authoritative: empty means nothing is live, so no pgrep.
