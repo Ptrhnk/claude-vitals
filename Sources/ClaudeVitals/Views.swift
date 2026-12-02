@@ -163,6 +163,7 @@ struct UsageStripView: View {
     let usage: RateUsage
     let theme: AppTheme
     var narrow = false                                 // single-column popover: stack the two windows
+    var split: WeekStats? = nil                        // set: the Weekly fill is split into days (footer's bar view)
 
     var body: some View {
         // TimelineView re-evaluates on open (and every 15s while open) so the reset countdowns and
@@ -173,19 +174,22 @@ struct UsageStripView: View {
                                 : AnyLayout(HStackLayout(alignment: .top, spacing: 34))
             layout {
                 window("5-hour", short: "5h", usage.fiveH, usage.fiveHReset, length: 5 * 3600, ctx.date)
-                window("Weekly", short: "7d", usage.sevenD, usage.sevenDReset, length: 7 * 86400, ctx.date)
+                window("Weekly", short: "7d", usage.sevenD, usage.sevenDReset, length: 7 * 86400, ctx.date,
+                       split: split)
             }
         }
         // 24 = grid padding + card padding, and 34 above = the gap between two cards' contents, so
         // in two columns each window sits exactly over a card's content.
-        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 14)   // room under the bars
+        // Room under the bars; the split Weekly bar puts its day labels there.
+        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, split == nil ? 14 : 24)
         .background(Theme.scrim)
     }
 
     @ViewBuilder
     private func window(_ title: String, short: String, _ pct: Double?, _ reset: Date?,
-                        length: TimeInterval, _ now: Date) -> some View {
+                        length: TimeInterval, _ now: Date, split: WeekStats? = nil) -> some View {
         if let pct {
+            let slices = split.flatMap { s in reset.flatMap { weekSlices(s, pct: pct, reset: $0) } }
             let c = Theme.usage(pct, theme)
             // Share of the window already passed, known only from its reset time.
             let passed = reset.map { min(max(1 - $0.timeIntervalSince(now) / length, 0), 1) }
@@ -202,7 +206,7 @@ struct UsageStripView: View {
                         .foregroundStyle(pct >= 100 ? Theme.danger : Theme.textPrimary)
                 }
                 .help(windowHelp(title, pct, reset))
-                track(pct, color: c, passed: passed, short: short, length: length)
+                track(pct, color: c, passed: passed, short: short, length: length, slices: slices)
             }
             .frame(maxWidth: .infinity)
         }
@@ -216,8 +220,47 @@ struct UsageStripView: View {
     /// upright pill whose left end is tighter than the track's, which looks cut off.
     private static func span(_ width: CGFloat) -> CGFloat { width > 0 ? max(width, barHeight) : 0 }
 
+    /// One day of the split Weekly bar: where it starts, how wide it is, and whether it is today.
+    private struct Segment {
+        let slice: WeekSlice
+        let x: CGFloat
+        var width: CGFloat
+        let today: Bool
+    }
+
+    /// Lays the days end to end over the fill's width, a 2pt gap after each but the last. A day
+    /// narrower than a capsule plus its gap folds into the next day (the last into the one before):
+    /// widened to a capsule it would overlap its neighbour, and the overlap of two muted days shows as
+    /// a brighter line.
+    private static func segments(_ slices: [WeekSlice], fill: CGFloat) -> [Segment] {
+        let total = slices.reduce(0) { $0 + $1.pct }
+        let today = slices.last?.day.id
+        var out: [Segment] = [], start: CGFloat = 0, end: CGFloat = 0
+        for s in slices where s.pct > 0 {
+            end += fill * s.pct / total
+            guard end - start >= barHeight + 2 else { continue }
+            out.append(Segment(slice: s, x: start, width: end - start - 2, today: s.day.id == today))
+            start = end
+        }
+        guard !out.isEmpty else {                      // every day too small: one plain piece
+            return slices.last(where: { $0.pct > 0 }).map {
+                [Segment(slice: $0, x: 0, width: span(fill), today: $0.day.id == today)]
+            } ?? []
+        }
+        out[out.count - 1].width = end - out[out.count - 1].x   // runs to the fill's end, no gap after
+        return out
+    }
+
+    private static func sliceHelp(_ s: WeekSlice) -> String {
+        let pct = s.pct < 1 ? "under 1" : String(Int(s.pct.rounded()))
+        return s.day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            + ": about \(pct)% of the weekly limit (" + usd(s.day.totals.cost, estimated: s.day.totals.estimated)
+            + " at list prices). The weekly % is split by each day's cost in this Mac's transcripts, "
+            + "so a day's share is an estimate."
+    }
+
     private func track(_ pct: Double, color: Color, passed: Double?, short: String,
-                       length: TimeInterval) -> some View {
+                       length: TimeInterval, slices: [WeekSlice]? = nil) -> some View {
         GeometryReader { g in
             let w = g.size.width
             ZStack(alignment: .leading) {
@@ -228,8 +271,26 @@ struct UsageStripView: View {
                     Capsule().fill(Theme.textTertiary.opacity(0.22))
                         .frame(width: Self.span(w * passed), height: Self.barHeight)
                 }
-                Capsule().fill(color)
-                    .frame(width: Self.span(w * min(max(pct, 0), 100) / 100), height: Self.barHeight)
+                let fill = w * min(max(pct, 0), 100) / 100
+                if let slices {
+                    // Today in full color, earlier days muted, as in the 7-day row.
+                    ForEach(Self.segments(slices, fill: fill), id: \.slice.day.id) { s in
+                        Capsule().fill(color).opacity(s.today ? 1 : 0.55)
+                            .frame(width: s.width, height: Self.barHeight)
+                            .contentShape(Rectangle())
+                            .help(Self.sliceHelp(s.slice))
+                            .offset(x: s.x)
+                        if s.width >= 14 {
+                            Text(s.slice.day.date.formatted(.dateTime.weekday(.short)))
+                                .font(.system(size: 8, weight: s.today ? .semibold : .regular))
+                                .foregroundStyle(s.today ? Theme.textSecondary : Theme.textTertiary)
+                                .frame(width: s.width)
+                                .offset(x: s.x, y: 11)
+                        }
+                    }
+                } else {
+                    Capsule().fill(color).frame(width: Self.span(fill), height: Self.barHeight)
+                }
                 if let passed {
                     let elapsed = Int(length * passed)
                     Capsule().fill(Theme.textSecondary).frame(width: 2, height: Self.barHeight + 4)
@@ -283,16 +344,43 @@ struct StatsTipView: View {
     }
 }
 
+/// A day's date and its tokens and cost, for the day bars' tooltips.
+func statsDayLabel(_ d: StatDay) -> (date: String, usage: String) {
+    (d.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)),
+     "\(human(d.totals.inTok + d.totals.outTok)) tok · " + usd(d.totals.cost, estimated: d.totals.estimated))
+}
+
+/// The week's tokens and cost, right-aligned in the row and the columns view.
+struct StatsTotalsView: View {
+    let stats: WeekStats?
+
+    var body: some View {
+        if let stats {
+            let t = stats.total
+            HStack(spacing: 8) {
+                Text(human(t.inTok + t.outTok) + " tok")
+                Text(usd(t.cost, estimated: t.estimated))
+            }
+            .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+            .foregroundStyle(Theme.textPrimary).fixedSize()
+            .help("Last 7 calendar days, today included (not the subscription week). "
+                  + "All sessions on this Mac, sub-agents included: \(t.inTok.formatted()) in + \(t.outTok.formatted()) out, "
+                  + "plus \(t.cw.formatted()) cache written and \(t.cr.formatted()) cache read. "
+                  + "Cost at API list prices (not billed on a subscription)"
+                  + (t.estimated ? ". ~ = a model missing from the price table, priced at Opus 5.5 rates" : ""))
+        } else {
+            Text("…").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+        }
+    }
+}
+
 struct StatsRowView: View {
     let stats: WeekStats?
     var narrow = false
     @State private var hovered: Int?                    // index of the day bar under the pointer
     @Environment(\.popoverVisible) private var visible
 
-    private func dayLabel(_ d: StatDay) -> (date: String, usage: String) {
-        (d.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)),
-         "\(human(d.totals.inTok + d.totals.outTok)) tok · " + usd(d.totals.cost, estimated: d.totals.estimated))
-    }
+    private func dayLabel(_ d: StatDay) -> (date: String, usage: String) { statsDayLabel(d) }
 
     var body: some View {
         let peak = stats?.days.map(\.totals.cost).max() ?? 0
@@ -328,27 +416,71 @@ struct StatsRowView: View {
                 }
             }
             Spacer(minLength: 6)
-            if let stats {
-                let t = stats.total
-                HStack(spacing: 8) {
-                    Text(human(t.inTok + t.outTok) + " tok")
-                    Text(usd(t.cost, estimated: t.estimated))
-                }
-                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(Theme.textPrimary).fixedSize()
-                .help("Last 7 calendar days, today included (not the subscription week). "
-                      + "All sessions on this Mac, sub-agents included: \(t.inTok.formatted()) in + \(t.outTok.formatted()) out, "
-                      + "plus \(t.cw.formatted()) cache written and \(t.cr.formatted()) cache read. "
-                      + "Cost at API list prices (not billed on a subscription)"
-                      + (t.estimated ? ". ~ = a model missing from the price table, priced at Opus 5.5 rates" : ""))
-            } else {
-                Text("…").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textTertiary)
-            }
+            StatsTotalsView(stats: stats)
         }
         .padding(.horizontal, 24)
         .frame(height: 32)
         .background(Theme.scrim)
         .onChange(of: visible) { hovered = nil }        // closing under the pointer sends no hover-out
+    }
+}
+
+/// The 7-day stats as full-width day columns (the footer's columns view): cost per calendar day,
+/// scaled to the busiest day, each with its weekday and cost underneath. Fixed height, placeholders
+/// while `stats` is nil, so the popover doesn't jump.
+struct StatsColumnsView: View {
+    let stats: WeekStats?
+    static let height: CGFloat = 110
+
+    var body: some View {
+        let peak = stats?.days.map(\.totals.cost).max() ?? 0
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("LAST 7 DAYS").font(.system(size: 9)).tracking(0.4).foregroundStyle(Theme.textTertiary)
+                Spacer(minLength: 6)
+                StatsTotalsView(stats: stats)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if let stats {
+                    ForEach(Array(stats.days.enumerated()), id: \.element.id) { i, d in
+                        column(d, today: i == stats.days.count - 1, peak: peak)
+                    }
+                } else {
+                    ForEach(0..<7, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 1).fill(Theme.hairline).frame(height: 2)
+                            .frame(maxWidth: 28).frame(maxWidth: .infinity, maxHeight: 36, alignment: .bottom)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 10)
+        .frame(height: Self.height, alignment: .top)
+        .background(Theme.scrim)
+    }
+
+    private func column(_ d: StatDay, today: Bool, peak: Double) -> some View {
+        let cost = d.totals.cost
+        let label = statsDayLabel(d)
+        return VStack(spacing: 3) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(cost > 0 ? Theme.accent : Theme.hairline)
+                .saturation(today ? 1 : 0.35).opacity(today ? 1 : 0.7)
+                .frame(height: cost > 0 ? max(2, 36 * cost / peak) : 2)
+                .frame(maxWidth: 28)
+                .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .bottom)
+            Text(d.date.formatted(.dateTime.weekday(.short)))
+                .font(.system(size: 9, weight: today ? .semibold : .regular))
+                .foregroundStyle(today ? Theme.textPrimary : Theme.textTertiary)
+            // Whole dollars: the cents don't fit under a column in the one-column popover.
+            Text((d.totals.estimated ? "~" : "") + "$" + String(Int(cost.rounded())))
+                .font(.system(size: 9, weight: today ? .semibold : .regular)).monospacedDigit()
+                .foregroundStyle(today ? Theme.textPrimary : Theme.textSecondary)
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .contentShape(Rectangle())
+        .help(label.date + ": " + label.usage)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label.date + ", " + label.usage)
     }
 }
 
@@ -361,7 +493,20 @@ struct PopoverView: View {
     @State private var contentSize: CGSize = .zero
 
     /// Room left for the grid under the header, usage strip and footer.
-    private var maxGridHeight: CGFloat { (NSScreen.main?.visibleFrame.height ?? 800) - 200 - (store.showStats ? 33 : 0) }
+    private var maxGridHeight: CGFloat {
+        let stats: CGFloat = switch store.showStats ? statsStyle : nil {
+        case .row: 33
+        case .columns: StatsColumnsView.height + 1
+        case .bar: 10                                  // the day labels under the Weekly bar
+        case nil: 0
+        }
+        return (NSScreen.main?.visibleFrame.height ?? 800) - 200 - stats
+    }
+
+    /// The 7-day view to draw. The split bar needs the Weekly reading, so without one it falls back to the row.
+    private var statsStyle: StatsStyle {
+        store.statsStyle == .bar && store.freshUsage?.sevenD == nil ? .row : store.statsStyle
+    }
 
     private func columns(_ n: Int) -> Int { n <= 1 ? 1 : n <= 4 ? 2 : 3 }
 
@@ -374,11 +519,16 @@ struct PopoverView: View {
             HeaderView(store: store)
             if let u = store.freshUsage {
                 Divider().overlay(Theme.hairline)
-                UsageStripView(usage: u, theme: store.theme, narrow: cols == 1)
+                UsageStripView(usage: u, theme: store.theme, narrow: cols == 1,
+                               split: store.showStats && statsStyle == .bar ? store.stats : nil)
             }
-            if store.showStats {
+            if store.showStats && statsStyle != .bar {
                 Divider().overlay(Theme.hairline)
-                StatsRowView(stats: store.stats, narrow: cols == 1)
+                if statsStyle == .columns {
+                    StatsColumnsView(stats: store.stats)
+                } else {
+                    StatsRowView(stats: store.stats, narrow: cols == 1)
+                }
             }
             Divider().overlay(Theme.hairline)
 
@@ -750,6 +900,13 @@ struct FooterView: View {
                        help: sound ? "Sound on, click to mute" : "Sound off, click to unmute") {
                 sound.toggle()
                 Chime.enabled = sound
+            }
+
+            if store.showStats {
+                FooterIcon(store.statsStyle.symbol, help: "7-day stats: \(store.statsStyle.title), click to switch") {
+                    let all = StatsStyle.allCases
+                    store.statsStyle = all[(all.firstIndex(of: store.statsStyle)! + 1) % all.count]
+                }
             }
 
             Spacer()

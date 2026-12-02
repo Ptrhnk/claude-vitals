@@ -91,6 +91,11 @@ final class Store: ObservableObject {
         }
     }
 
+    /// How the popover draws the 7-day stats, cycled from the footer.
+    @Published var statsStyle = UserDefaults.standard.string(forKey: "statsStyle").flatMap(StatsStyle.init) ?? .row {
+        didSet { UserDefaults.standard.set(statsStyle.rawValue, forKey: "statsStyle") }
+    }
+
     private let collector = Collector()
     private let statsCollector = StatsCollector()
     private var statsLoop: Task<Void, Never>?
