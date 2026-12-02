@@ -4,8 +4,10 @@ import Foundation
 
 let PROJ = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
 /// Grace window: a session whose `claude` process has exited lingers this long as an "ended" card
-/// before dropping off. Live sessions are never subject to this (they stay via the live-session set).
-let RECENT_WINDOW: TimeInterval = 3 * 60
+/// before dropping off, counted from the transcript's last write (Claude Code writes on exit). Live
+/// sessions are never subject to this (they stay via the live-session set). Kept short because an
+/// ended card carries nothing to act on; 3 min felt like it stayed forever.
+let RECENT_WINDOW: TimeInterval = 60
 let LIVE_FILE_S: TimeInterval = 5
 let SUBAGENT_LIVE_S: TimeInterval = 10
 /// ponytail: ceiling on how long a hook-tracked subagent may stay silent and still count as running. A lost
@@ -325,16 +327,18 @@ func candidateFiles(active: Set<String>, extra: Set<String> = []) -> Set<String>
 /// answers, so on disk they look identical to a running tool but are actually "waiting prompt".
 let USER_PROMPT_TOOLS: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
 
-/// When a transcript ends in lines without a timestamp, the time of the newest line that has one.
+/// The time of the newest timestamped line that is real activity, used instead of the file's mtime.
 /// Claude Code appends untimestamped bookkeeping (last-prompt, cost-state, bridge-session) to a
 /// finished transcript, sometimes minutes or hours after its last turn. Each append bumps the mtime,
 /// which made a long-finished session look like it was running for a few seconds and then fire a
-/// false "finished" alert. `queue-operation` lines (enqueue/dequeue of a background-task notification)
-/// are timestamped but are not activity either, so they count as bookkeeping too. Nil when the last line has a timestamp (mtime is right) or no line in the
-/// tail has one (nothing better than mtime).
+/// false "finished" alert. It also rewrites idle transcripts in place without adding a line (observed:
+/// four sessions idle for days all got the same mtime at once), so mtime is not trusted even when the
+/// last line has a timestamp: tied mtimes made those cards swap places on every refresh.
+/// `queue-operation` lines (enqueue/dequeue of a background-task notification) are timestamped but are
+/// not activity either, so they count as bookkeeping too. Nil when no line in the tail has a timestamp
+/// (nothing better than mtime).
 func lastStamp(_ lines: [Line]) -> Date? {
     func bookkeeping(_ l: Line) -> Bool { l.timestamp == nil || l.type == "queue-operation" }
-    guard let last = lines.last, bookkeeping(last) else { return nil }
     guard let ts = lines.last(where: { !bookkeeping($0) })?.timestamp else { return nil }
     return parseStamp(ts)
 }
@@ -362,7 +366,7 @@ struct ParsedSession {
     let ctxLimit: Int
     let ctxModel: String
     let title: String        // Claude's auto chat title (from the last `ai-title` line), "" if none
-    let stampedAt: Date?     // see lastStamp: set only when the tail ends in untimestamped lines
+    let stampedAt: Date?     // see lastStamp: newest real activity, nil when the tail has no timestamp
 }
 
 /// Reused across refreshes inside the Collector actor so each tick only does work the filesystem
@@ -402,7 +406,7 @@ func buildSnapshot(parser: TranscriptParser, cache: CollectorCache,
     let live = liveNow.repos
     let activeFiles = liveNow.files                  // the exact transcript each live session is driving
     let now = Date()
-    var blocks: [Block] = []
+    var rows: [(at: Date, block: Block)] = []      // at = exact lastActive, the sort key
     var anyHookDriven = false
     let candidates = candidateFiles(active: activeFiles, extra: hookFiles)
 
@@ -434,7 +438,7 @@ func buildSnapshot(parser: TranscriptParser, cache: CollectorCache,
                                     hook: hooks[sessionId], transcriptMtime: lastActive, now: now)
         if resolved.usedHook { anyHookDriven = true }
 
-        blocks.append(Block(
+        rows.append((lastActive, Block(
             sessionId: sessionId,
             repo: repo, title: ps.title, cwd: cwd, branch: branch, age: Int(age),
             dot: resolved.dot, state: resolved.state,
@@ -443,13 +447,20 @@ func buildSnapshot(parser: TranscriptParser, cache: CollectorCache,
             inTok: e.inTok, outTok: e.outTok, cw: e.cw, cr: e.cr, cost: e.cost, estimated: e.estimated,
             turns: e.turns, tools: e.tools,
             subsTotal: subsTotal, subsRunning: subsRunning,
-            live: resolved.live, pids: liveMatch?.value ?? 0))
+            live: resolved.live, pids: liveMatch?.value ?? 0)))
     }
 
     cache.parsed = cache.parsed.filter { candidates.contains($0.key) }   // drop sessions out of the window
     parser.prune(keep: candidates)
 
-    blocks.sort { (($0.live ? 0 : 1), $0.age) < (($1.live ? 0 : 1), $1.age) }
+    // Live first, then most recent activity. Sort on the exact time, not the whole-second age, and
+    // break ties by session id: equal keys otherwise fall back to Set iteration order, which is not
+    // stable, and the cards reshuffle on every refresh.
+    let blocks = rows.sorted { a, b in
+        if a.block.live != b.block.live { return a.block.live }
+        if a.at != b.at { return a.at > b.at }
+        return a.block.sessionId < b.block.sessionId
+    }.map(\.block)
 
     return Snapshot(
         blocks: blocks,

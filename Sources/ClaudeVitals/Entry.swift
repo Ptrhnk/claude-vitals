@@ -255,7 +255,8 @@ struct Entry {
         let costState = #"{"type":"cost-state"}"#
         let lastPrompt = #"{"type":"last-prompt"}"#
         check("stampAfterUnstampedTail", lastStamp(linesOf([turnEnd, lastPrompt, costState])) == Date(timeIntervalSince1970: 1_794_736_800))
-        check("noStampWhenLastLineStamped", lastStamp(linesOf([costState, turnEnd])) == nil)
+        // A stamped last line still wins over mtime: Claude Code rewrites idle transcripts in place.
+        check("stampWhenLastLineStamped", lastStamp(linesOf([costState, turnEnd])) == Date(timeIntervalSince1970: 1_794_736_800))
         let queueOp = #"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-15T11:00:00.000Z"}"#
         check("queueOperationIsBookkeeping", lastStamp(linesOf([turnEnd, costState, queueOp])) == Date(timeIntervalSince1970: 1_794_736_800))
         check("noStampWithoutAnyStamp", lastStamp(linesOf([lastPrompt, costState])) == nil)
