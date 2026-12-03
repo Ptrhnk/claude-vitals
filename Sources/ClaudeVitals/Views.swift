@@ -548,7 +548,7 @@ struct PopoverView: View {
             }
 
             Divider().overlay(Theme.hairline)
-            FooterView(store: store)
+            FooterView(store: store, narrow: cols == 1)
         }
         .overlayPreferenceValue(StatsTipKey.self) { tip in
             if let tip {
@@ -885,7 +885,12 @@ struct EmptyStateView: View {
 
 struct FooterView: View {
     @ObservedObject var store: Store
+    var narrow = false   // 1-column popover (288pt)
     @State private var sound = Chime.enabled
+
+    /// At 1 column with the stats icon shown, the 4 left icons reach past where the centered
+    /// "updated" label starts, so the label moves into the gap between the icon groups instead.
+    private var crowded: Bool { narrow && store.showStats }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -910,6 +915,10 @@ struct FooterView: View {
             }
 
             Spacer()
+            if crowded {
+                updatedLabel.offset(y: 1)   // undo the row's -1pt shift below
+                Spacer()
+            }
             // Which Claude account is logged in, for juggling several. Only its tooltip matters.
             if let email = store.accountEmail {
                 FooterIcon("person.crop.circle", help: "Logged in as \(email)") {}
@@ -919,21 +928,26 @@ struct FooterView: View {
         // Icons 1pt above center: the rounded window corners make an evenly padded row read as
         // bottom-heavy. Render-only, so the "updated" label below stays on the true center.
         .offset(y: -1)
-        // Centered on the whole footer, not in the gap between the icon groups (3 left, 1 right).
+        // Centered on the whole footer, not in the gap between the icon groups, unless crowded.
         .overlay {
-            if let usage = store.freshUsage {
-                // Re-evaluated on open and every 15s while open, so the age is current.
-                TimelineView(.periodic(from: .now, by: 15)) { ctx in
-                    Text("updated \(ageStr(Int(max(0, ctx.date.timeIntervalSince(usage.capturedAt)))))")
-                        .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
-                        .help("Subscription usage, last fetched at "
-                              + "\(usage.capturedAt.formatted(date: .omitted, time: .shortened)). "
-                              + "Refreshed at most every 5 min while agents are active.")
-                }
-            }
+            if !crowded { updatedLabel }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(Theme.scrim)
+    }
+
+    @ViewBuilder private var updatedLabel: some View {
+        if let usage = store.freshUsage {
+            // Re-evaluated on open and every 15s while open, so the age is current.
+            TimelineView(.periodic(from: .now, by: 15)) { ctx in
+                Text("updated \(ageStr(Int(max(0, ctx.date.timeIntervalSince(usage.capturedAt)))))")
+                    .font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+                    .help("Subscription usage, last fetched at "
+                          + "\(usage.capturedAt.formatted(date: .omitted, time: .shortened)). "
+                          + "Refreshed at most every 5 min while agents are active.")
+            }
+        }
     }
 }
 
