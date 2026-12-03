@@ -53,6 +53,8 @@ struct AccountWatcher {
     private var mtime: Date?
     private var accountId: String?
     private var seen = false
+    /// Email of the logged-in account, for the footer's account icon tooltip. Set on every successful read.
+    private(set) var email: String?
 
     /// True when the logged-in account differs from the one seen on the previous call. The first
     /// successful read only records the account: launch already fetches usage on its own.
@@ -63,7 +65,9 @@ struct AccountWatcher {
         guard let data = try? Data(contentsOf: Self.url),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         mtime = m
-        let id = (obj["oauthAccount"] as? [String: Any])?["accountUuid"] as? String
+        let oauth = obj["oauthAccount"] as? [String: Any]
+        let id = oauth?["accountUuid"] as? String
+        email = oauth?["emailAddress"] as? String
         defer { accountId = id; seen = true }
         return seen && id != accountId
     }

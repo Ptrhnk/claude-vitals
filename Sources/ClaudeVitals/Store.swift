@@ -108,6 +108,8 @@ final class Store: ObservableObject {
     private var loadingDone = false               // the first usage fetch returned
     private var lastUsageFetch: Date = .distantPast
     private var account = AccountWatcher()
+    /// The logged-in Claude account's email, shown in the footer's account icon tooltip.
+    @Published private(set) var accountEmail: String?
     private var renderedKey: [Int] = []   // buckets the current label image was rendered for (see updateLabelImage)
     private var socket: EventSocket?
     private var watcher: FileWatcher?
@@ -251,6 +253,7 @@ final class Store: ObservableObject {
                 guard let self else { return }
                 let active = self.snap.running > 0 || self.snap.subsRunning > 0
                 let switched = self.account.changed()
+                if self.accountEmail != self.account.email { self.accountEmail = self.account.email }
                 // Prime once on launch regardless of activity (one ~1-token call) so the menu bar shows
                 // real usage immediately; thereafter fetch only while active, at most once per 5 min.
                 if !primed || switched || recheck || self.limitResetPassed()

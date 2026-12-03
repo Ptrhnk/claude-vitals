@@ -910,6 +910,10 @@ struct FooterView: View {
             }
 
             Spacer()
+            // Which Claude account is logged in, for juggling several. Only its tooltip matters.
+            if let email = store.accountEmail {
+                FooterIcon("person.crop.circle", help: "Logged in as \(email)") {}
+            }
             FooterIcon("power", help: "Quit Claude Vitals") { NSApp.terminate(nil) }
         }
         // Icons 1pt above center: the rounded window corners make an evenly padded row read as
